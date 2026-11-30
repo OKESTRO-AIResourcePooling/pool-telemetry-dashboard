@@ -66,10 +66,11 @@ class TelemetryAggregator:
     """노드·지표별 표본을 시간 창으로 유지하고 집계한다."""
 
     def __init__(self, window_sec: float = 60.0, expected_metrics: Iterable[str] = DEFAULT_METRICS,
-                 nodes: Iterable[str] = ()):
+                 nodes: Iterable[str] = (), max_skew_sec: float = 5.0):
         if window_sec <= 0:
             raise ValueError("window_sec must be positive")
         self.window = float(window_sec)
+        self.skew = float(max_skew_sec)       # 보고한 쪽 시계가 앞서 있어도 이만큼 미래의 표본은 창에 넣는다
         self.expected = list(expected_metrics)
         self.nodes = set(nodes)               # 표본이 없어도 집계에 나타낼 노드 (모두 '수집 안 됨')
         self.samples: Dict[Tuple[str, str], List[Sample]] = {}
@@ -95,7 +96,7 @@ class TelemetryAggregator:
         return n
 
     def _window(self, key: Tuple[str, str], now: float) -> List[Sample]:
-        xs = [s for s in self.samples.get(key, []) if 0 <= now - s.at <= self.window]
+        xs = [s for s in self.samples.get(key, []) if -self.skew <= now - s.at <= self.window]
         return sorted(xs, key=lambda s: s.at)
 
     def metrics_of(self, node: str) -> List[str]:
@@ -192,6 +193,21 @@ def classify_node(row: Dict[str, object], idle_below: float = 10.0, busy_above: 
 NODE_STATES = ("idle", "normal", "busy", "overloaded", "unknown")
 
 
+def rules_from_config(items: Iterable[Dict[str, object]]) -> List[AlertRule]:
+    """설정 파일의 규칙 목록 → AlertRule 목록. '_' 로 시작하는 키(설명)는 무시하고, 잘못된 규칙은 ValueError."""
+    out = []
+    for it in items:
+        kw = {k: v for k, v in it.items() if not k.startswith("_")}
+        unknown = set(kw) - {"name", "metric", "op", "threshold", "for_sec", "severity", "stat"}
+        if unknown:
+            raise ValueError(f"{kw.get('name', '?')}: unknown keys {sorted(unknown)}")
+        out.append(AlertRule(**kw))
+    names = [r.name for r in out]
+    if len(names) != len(set(names)):
+        raise ValueError("duplicate rule names")
+    return out
+
+
 _NAME_BAD = re.compile(r"[^a-zA-Z0-9_:]")
 
 
@@ -207,12 +223,13 @@ def label_value(v: object) -> str:
 
 
 def render_prometheus(agg: Dict[str, Dict[str, object]], prefix: str = "okestro_telemetry",
-                      alerts: Optional[Iterable[Dict[str, object]]] = None, **classify_kw) -> str:
+                      alerts: Optional[Iterable[Dict[str, object]]] = None, key_label: str = "node", **classify_kw) -> str:
     """집계를 Prometheus 텍스트 노출 형식(0.0.4)으로 렌더링한다.
 
     지표마다 <prefix>_<지표>_{avg,max,min,last,samples} 와 수집 여부 <prefix>_<지표>_collected(1·0)를 낸다.
     수집 안 된 지표는 값 없이 _collected 0 만 낸다(0 으로 채우지 않는다).
     노드 상태는 <prefix>_node_state{node, state} 를 상태마다 1·0 으로 낸다. alerts 를 주면 <prefix>_alert_active 를 낸다.
+    key_label 은 집계 키를 나타낼 레이블 이름이다(장치 단위로 집계했으면 "device").
     """
     by_metric: Dict[str, List[str]] = {}
 
@@ -224,14 +241,14 @@ def render_prometheus(agg: Dict[str, Dict[str, object]], prefix: str = "okestro_
         for m, v in row.items():
             if isinstance(v, dict):
                 for stat in ("avg", "max", "min", "last"):
-                    put(metric_name(prefix, m, stat), {"node": node}, v[stat])
-                put(metric_name(prefix, m, "samples"), {"node": node}, v["n"])
-            put(metric_name(prefix, m, "collected"), {"node": node}, 1 if isinstance(v, dict) else 0)
+                    put(metric_name(prefix, m, stat), {key_label: node}, v[stat])
+                put(metric_name(prefix, m, "samples"), {key_label: node}, v["n"])
+            put(metric_name(prefix, m, "collected"), {key_label: node}, 1 if isinstance(v, dict) else 0)
         st = classify_node(row, **classify_kw)
         for s in NODE_STATES:
-            put(metric_name(prefix, "node_state"), {"node": node, "state": s}, 1 if s == st else 0)
+            put(metric_name(prefix, "node_state"), {key_label: node, "state": s}, 1 if s == st else 0)
     for a in alerts or ():
-        put(metric_name(prefix, "alert_active"), {"node": a["node"], "rule": a["rule"], "severity": a["severity"]}, 1)
+        put(metric_name(prefix, "alert_active"), {key_label: a["node"], "rule": a["rule"], "severity": a["severity"]}, 1)
     lines: List[str] = []
     for name in sorted(by_metric):
         kind = "gauge"

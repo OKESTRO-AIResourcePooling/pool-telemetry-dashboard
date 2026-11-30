@@ -12,8 +12,10 @@
   GET  /api/state        지금 상태 (장치·노드·대시보드 접속)
   GET  /api/log?since=t  상태 전이·반영 확인 기록 (시각 t 이후)
   GET  /api/time         수집기 시각
-  GET  /metrics          Prometheus 형식 지표 (이력 저장·Grafana 연동용)
+  GET  /api/alerts       알림: 지금 활성인 알림과 최근 발생·해소 이력 (conf/alerts.json 규칙)
+  GET  /metrics          Prometheus 형식 지표 (이력 저장·Grafana 연동용, 장치별 시간 창 집계·알림 포함)
 상태 전이와 반영 확인은 logs/collector-events.jsonl 에도 남긴다.
+표본은 장치별 텔레메트리 시간 창 집계(telemetry)에도 들어가고, 알림 규칙은 실시간 표시 경로와 별도의 주기(eval_s)로 평가한다.
 네트워크 서비스로 동작하는 구성 요소라 AGPL-3.0-or-later 를 따른다(dashboard.html 포함).
 """
 import collections
@@ -27,7 +29,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import VERSION, conf
+from . import VERSION, conf, telemetry
 
 COLLECTOR = "okestro-viz"
 
@@ -39,7 +41,7 @@ def log(*a):
 
 
 class Hub:
-    def __init__(self, cfg=None, vcfg=None, log_path=None):
+    def __init__(self, cfg=None, vcfg=None, log_path=None, alert_cfg=None):
         self.cfg, self.vcfg = cfg or conf.cluster(), vcfg or conf.viz()
         self.rules = self.vcfg["states"]
         self.lock = threading.Lock()
@@ -60,6 +62,12 @@ class Hub:
         os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
         self.evlog = open(log_path, "a", encoding="utf-8")
         self.started = time.time()
+        acfg = alert_cfg if alert_cfg is not None else load_alert_config()
+        self.eval_s = float(acfg.get("eval_s", 1.0))
+        self.alert_rules = telemetry.rules_from_config(acfg.get("rules", []))
+        self.tlock = threading.Lock()                    # 집계·알림은 표시 경로(self.lock)와 따로 잠근다
+        self.telemetry = telemetry.TelemetryAggregator(window_sec=float(acfg.get("window_s", 60)), expected_metrics=("accel_util", "mem_used_pct"),
+                                                       nodes=list(self.devices))
 
     def _write(self, rec):
         self.evlog.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -96,6 +104,48 @@ class Hub:
                 q.put_nowait(msg)
             except queue.Full:
                 pass
+        self._telemetry_ingest(node, b.get("samples", []), t_recv)
+
+    def _telemetry_ingest(self, node, samples, t_recv):
+        """장치별 시간 창 집계에 넣는다 (대시보드로 보낸 뒤에 하므로 표시 경로를 늦추지 않는다)."""
+        xs = []
+        for s in samples:
+            did = conf.device_id(node, s["device"])
+            t = t_recv                                   # 노드 시계 오차와 무관하게 수집기 시계로 집계한다
+            if s.get("util") is not None:
+                xs.append(telemetry.Sample(did, "accel_util", float(s["util"]), t))
+            if s.get("mem_used_mib") is not None and s.get("mem_total_mib"):
+                xs.append(telemetry.Sample(did, "mem_used_pct", round(100.0 * s["mem_used_mib"] / s["mem_total_mib"], 2), t))
+        with self.tlock:
+            self.telemetry.ingest_many(xs)
+
+    def evaluate_alerts(self, now=None):
+        """알림 규칙 평가. 새로 발생하거나 해소된 알림은 이벤트 기록에도 남긴다."""
+        with self.tlock:
+            n0 = len(self.telemetry.alerts)
+            self.telemetry.evaluate(self.alert_rules, now)
+            new = self.telemetry.alerts[n0:]
+            if len(self.telemetry.alerts) > 2000:          # 이력은 최근 1000건만 둔다 (전체는 이벤트 기록에 남는다)
+                del self.telemetry.alerts[:-1000]
+        if new:
+            with self.lock:
+                for a in new:
+                    self._write(dict(a, ev="alert"))
+                    log(f"[알림 {a['state']}] {a['severity']} {a['rule']} {a['node']} {a['metric']}={a['value']}")
+        return new
+
+    def alerts(self, limit=200):
+        with self.tlock:
+            return {"time": time.time(), "rules": [dict(r.__dict__) for r in self.alert_rules], "active": self.telemetry.active_alerts(),
+                    "history": self.telemetry.alerts[-limit:]}
+
+    def window_metrics(self, now=None):
+        with self.tlock:
+            agg = self.telemetry.aggregate(now)
+            active = self.telemetry.active_alerts()
+        r = self.vcfg["states"]
+        return telemetry.render_prometheus(agg, prefix="okestro_viz_window", alerts=active, key_label="device",
+                                           idle_below=r["idle_below"], overload_above=r["overload_at"])
 
     def ack(self, b, t_recv):
         cid = str(b.get("client") or "?")[:64]
@@ -148,7 +198,7 @@ class Hub:
                 if d.get("util") is not None:
                     L.append(f'okestro_viz_device_utilization_percent{{device="{d["id"]}",kind="{d["kind"]}"}} {d["util"]}')
             L.append(f"okestro_viz_dashboard_clients {sum(1 for c in self.clients.values() if c.get('sse'))}")
-        return "\n".join(L) + "\n"
+        return "\n".join(L) + "\n" + self.window_metrics()
 
 
 def handler(hub, page):
@@ -190,6 +240,8 @@ def handler(hub, page):
                 return self._send(200, hub.state())
             if u.path == "/api/log":
                 return self._send(200, hub.log_since(float(q.get("since", 0))))
+            if u.path == "/api/alerts":
+                return self._send(200, hub.alerts())
             if u.path == "/api/time":
                 return self._send(200, {"t": time.time()})
             if u.path == "/metrics":
@@ -251,12 +303,30 @@ def page_for(hub):
         return f.read().replace("/*{{CONFIG}}*/null", cfg_js).replace("{{VERSION}}", VERSION)
 
 
+def load_alert_config():
+    """conf/alerts.json (없으면 규칙 없음). VIZ_ALERTS 로 다른 파일을 쓸 수 있다."""
+    p = os.environ.get("VIZ_ALERTS") or "conf/alerts.json"
+    return conf.load_json(p) if os.path.exists(conf.path(p)) else {}
+
+
+def alert_loop(hub):
+    while True:
+        time.sleep(hub.eval_s)
+        try:
+            hub.evaluate_alerts()
+        except Exception as e:                           # 알림 평가가 실패해도 수집·표시는 계속한다
+            log(f"[알림 평가 오류] {type(e).__name__}: {e}")
+
+
 def main():
     hub = Hub()
     c = hub.cfg["collector"]
     srv = ThreadingHTTPServer((c.get("bind", "0.0.0.0"), int(c["port"])), handler(hub, page_for(hub)))
     srv.daemon_threads = True
+    if hub.alert_rules:
+        threading.Thread(target=alert_loop, args=(hub,), daemon=True).start()
     log(f"[시작] {COLLECTOR} v{VERSION} · 대시보드 {c.get('url')} (수신 {c.get('bind', '0.0.0.0')}:{c['port']}) · 대상 장치 {len(hub.devices)}개"
+        + f" · 알림 규칙 {len(hub.alert_rules)}개"
         + (" · 리허설(가상 장치)" if conf.simulated(hub.cfg) else ""))
     try:
         srv.serve_forever()

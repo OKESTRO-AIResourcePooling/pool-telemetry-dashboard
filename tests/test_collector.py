@@ -87,3 +87,41 @@ def test_http_page_stream_and_ingest(sim_cluster, hub):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_window_aggregation_in_metrics(hub):
+    t = time.time()
+    for i in range(5):
+        hub.ingest({"node": "node-a", "samples": [sample("gpu0", 90 + i, t + i * 0.1, mem=(500, 1000))]}, t_recv=t + i * 0.1)
+    m = hub.metrics()
+    assert 'okestro_viz_window_accel_util_avg{device="node-a/gpu0"} 92.0' in m
+    assert 'okestro_viz_window_mem_used_pct_last{device="node-a/gpu0"} 50.0' in m
+    assert 'okestro_viz_window_accel_util_collected{device="node-b/gpu1"} 0' in m     # 보고가 없는 장치는 수집 안 됨
+    assert 'okestro_viz_window_node_state{device="node-a/gpu0",state="overloaded"} 1' in m
+
+
+def test_alert_rules_from_config(sim_cluster, tmp_path):
+    cfg = {"window_s": 30, "eval_s": 0.5, "rules": [
+        {"name": "hot", "metric": "accel_util", "op": ">=", "threshold": 90, "for_sec": 0, "severity": "critical", "_설명": "x"}]}
+    h = collector.Hub(log_path=str(tmp_path / "ev.jsonl"), alert_cfg=cfg)
+    assert h.eval_s == 0.5 and h.telemetry.window == 30
+    t = time.time()
+    h.ingest({"node": "node-b", "samples": [sample("gpu0", 99, t)]}, t_recv=t)
+    new = h.evaluate_alerts(now=t)
+    assert [(a["state"], a["node"]) for a in new] == [("firing", "node-b/gpu0")]
+    assert h.evaluate_alerts(now=t + 0.5) == []                       # 이어지는 동안은 새 이력 없음
+    h.ingest({"node": "node-b", "samples": [sample("gpu0", 5, t + 1)]}, t_recv=t + 1)
+    assert [a["state"] for a in h.evaluate_alerts(now=t + 1)] == ["resolved"]
+    out = h.alerts()
+    assert out["active"] == [] and [a["state"] for a in out["history"]] == ["firing", "resolved"]
+    evs = [json.loads(x) for x in (tmp_path / "ev.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [e["state"] for e in evs if e["ev"] == "alert"] == ["firing", "resolved"]
+
+
+def test_shipped_alert_config_and_validation():
+    rules = collector.telemetry.rules_from_config(collector.load_alert_config()["rules"])
+    assert {r.name for r in rules} == {"accel_saturated", "accel_memory_high"}
+    with pytest.raises(ValueError):
+        collector.telemetry.rules_from_config([{"name": "a", "metric": "m", "op": ">", "threshold": 1, "colour": "red"}])
+    with pytest.raises(ValueError):
+        collector.telemetry.rules_from_config([{"name": "a", "metric": "m", "op": ">", "threshold": 1}] * 2)

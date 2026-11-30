@@ -54,3 +54,11 @@ def test_ingest_bounds_memory():
         agg.ingest(Sample("n", "accel_util", i, float(i)))
     assert len(agg.samples[("n", "accel_util")]) < 100
     assert agg.aggregate(now=999.0)["n"]["accel_util"]["last"] == 999
+
+
+def test_clock_skew_tolerance():
+    agg = TelemetryAggregator(window_sec=60, max_skew_sec=2)
+    agg.ingest(Sample("n", "accel_util", 50, T + 1.5))       # 보고한 쪽 시계가 1.5초 앞섬
+    agg.ingest(Sample("n", "accel_util", 70, T + 30))        # 먼 미래(재생 중인 기록 등)는 넣지 않는다
+    u = agg.aggregate(now=T)["n"]["accel_util"]
+    assert u["n"] == 1 and u["last"] == 50

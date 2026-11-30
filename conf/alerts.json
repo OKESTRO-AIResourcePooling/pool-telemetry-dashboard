@@ -1,0 +1,11 @@
+{
+  "_설명": "수집기 알림 규칙. 장치별 표본을 시간 창(window_s)으로 집계하고 eval_s 초마다 규칙을 평가한다(실시간 표시 경로와 별도). metric: accel_util(사용률 %) · mem_used_pct(메모리 사용률 %), op: > >= < <= == !=, stat: last · avg · max · min, for_sec: 조건 지속 시간, severity: info · warning · critical. 결과는 GET /api/alerts 와 /metrics 의 okestro_viz_window_alert_active.",
+  "window_s": 60,
+  "eval_s": 1.0,
+  "rules": [
+    {"name": "accel_saturated", "metric": "accel_util", "op": ">=", "threshold": 90, "stat": "avg", "for_sec": 30, "severity": "warning",
+     "_설명": "1분 평균 사용률이 90% 이상인 상태가 30초 이어짐"},
+    {"name": "accel_memory_high", "metric": "mem_used_pct", "op": ">=", "threshold": 90, "stat": "last", "for_sec": 10, "severity": "critical",
+     "_설명": "메모리 사용률이 90% 이상인 상태가 10초 이어짐"}
+  ]
+}
