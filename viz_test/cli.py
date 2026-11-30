@@ -68,7 +68,7 @@ def now_iso():
 class Env:
     def __init__(self):
         self.cfg, self.vcfg = conf.cluster(), conf.viz()
-        self.plan = conf.load_json("conf/plan.json")
+        self.plan = conf.load_json(os.environ.get("VIZ_PLAN") or "conf/plan.json")
         self.simulated = conf.simulated(self.cfg)
         c = self.cfg["collector"]
         self.curl = os.environ.get("VIZ_COLLECTOR") or c.get("local_url") or f"http://127.0.0.1:{c['port']}"   # 시험 도구는 관리 서버에서 돈다

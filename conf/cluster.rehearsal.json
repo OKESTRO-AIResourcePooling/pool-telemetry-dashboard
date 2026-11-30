@@ -1,0 +1,16 @@
+{
+  "_설명": "리허설용 클러스터 구성 (한 PC에서 수집기·대시보드와 노드 에이전트 2개를 가상 장치로 띄운다). 노드·장치 구성은 conf/cluster.json 과 같다. 실제 장치에서는 쓰지 않는다.",
+  "mgmt": {"name": "pool-mgmt-01", "label": "관리 서버"},
+  "collector": {"host": "localhost", "bind": "127.0.0.1", "port": 8095, "url": "http://localhost:8095"},
+  "sample_ms": 500,
+  "nodes": [
+    {"name": "pool-gpu-npu-01", "label": "AI반도체 노드 1", "agent": "http://127.0.0.1:9512", "bind": "127.0.0.1", "port": 9512,
+     "devices": [
+       {"id": "gpu0", "kind": "GPU", "model": "NVIDIA RTX PRO 6000 Blackwell", "source": {"type": "sim", "profile": "gpu-96g"}},
+       {"id": "npu0", "kind": "NPU", "model": "FuriosaAI RNGD", "source": {"type": "sim", "profile": "npu-48g"}}]},
+    {"name": "pool-gpu-01", "label": "AI반도체 노드 2", "agent": "http://127.0.0.1:9513", "bind": "127.0.0.1", "port": 9513,
+     "devices": [
+       {"id": "gpu0", "kind": "GPU", "model": "NVIDIA GeForce RTX 4090", "source": {"type": "sim", "profile": "gpu-24g"}},
+       {"id": "gpu1", "kind": "GPU", "model": "NVIDIA GeForce RTX 4090", "source": {"type": "sim", "profile": "gpu-24g"}}]}
+  ]
+}

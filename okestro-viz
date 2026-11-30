@@ -24,7 +24,7 @@ start() {
   echo $! > "$PIDF"
   for _ in $(seq 1 40); do alive && tail -c "+$from" "$LOG" | grep -q '\[시작\]' && break; sleep 0.25; done
   if alive && tail -c "+$from" "$LOG" | grep -q '\[시작\]'; then
-    echo "[okestro-viz] 시작 (PID $(cat "$PIDF")) — $(tail -c "+$from" "$LOG" | grep '\[시작\]' | tail -1 | sed 's/^.*\[시작\] //')"
+    echo "[okestro-viz] 시작 (PID $(cat "$PIDF")): $(tail -c "+$from" "$LOG" | grep '\[시작\]' | tail -1 | sed 's/^.*\[시작\] //')"
   else echo "[okestro-viz] 시작 실패"; tail -n 20 "$LOG"; exit 1; fi
 }
 stop() {
