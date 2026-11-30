@@ -1,0 +1,10 @@
+{
+  "title": "AI반도체 클러스터 자원 상태",
+  "states": {"idle_below": 10, "overload_at": 90, "mem_overload_at": 90},
+  "labels": {"idle": "유휴", "normal": "사용 중", "overload": "과부하", "unknown": "수집 안 됨"},
+  "criterion_s": 5.0,
+  "step_timeout_s": 15,
+  "dwell_s": 1.0,
+  "clock_tolerance_ms": 50,
+  "client_alive_s": 5
+}

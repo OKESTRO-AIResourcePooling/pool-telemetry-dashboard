@@ -1,0 +1,8 @@
+{
+  "_설명": "리허설용 가상 장치 가정값 (실제 장치에서는 쓰지 않는다). window_s: 사용률 평균 창(nvidia-smi utilization.gpu 표본 구간 1/6~1초 중 가장 긴 1초로 가정), query_ms: 장치 상태 조회에 걸리는 시간, full_util·idle_util: 부하·유휴 때 사용률 범위, 메모리는 MiB.",
+  "devices": {
+    "gpu-96g": {"window_s": 1.0, "query_ms": 40, "full_util": [96, 100], "idle_util": [0, 1], "mem_total_mib": 97887, "mem_idle_mib": 560, "mem_load_mib": 6144},
+    "npu-48g": {"window_s": 0.5, "query_ms": 60, "full_util": [95, 100], "idle_util": [0, 1], "mem_total_mib": 49152, "mem_idle_mib": 0,   "mem_load_mib": 4096},
+    "gpu-24g": {"window_s": 1.0, "query_ms": 40, "full_util": [96, 100], "idle_util": [0, 1], "mem_total_mib": 24564, "mem_idle_mib": 410, "mem_load_mib": 6144}
+  }
+}

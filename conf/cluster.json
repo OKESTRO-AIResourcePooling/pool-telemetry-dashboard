@@ -1,0 +1,32 @@
+{
+  "_설명": "클러스터 구성 예시 (관리 서버 1대, AI반도체 노드 2대에 GPU 3개·NPU 1개). 노드 에이전트는 AI반도체 노드에서, 수집기·대시보드는 관리 서버에서 돈다. 노드 이름과 주소는 실제 환경에 맞게 바꾸고, 'confirm' 항목은 실제 서버에서 확인한 뒤 고친다(README 참고).",
+  "mgmt": {"name": "pool-mgmt-01", "label": "관리 서버"},
+  "collector": {"host": "pool-mgmt-01", "bind": "0.0.0.0", "port": 8095, "url": "http://pool-mgmt-01:8095"},
+  "sample_ms": 500,
+  "nodes": [
+    {
+      "name": "pool-gpu-npu-01", "label": "AI반도체 노드 1", "agent": "http://pool-gpu-npu-01:9510", "bind": "0.0.0.0", "port": 9510,
+      "devices": [
+        {"id": "gpu0", "kind": "GPU", "model": "NVIDIA RTX PRO 6000 Blackwell",
+         "source": {"type": "nvidia-smi", "index": 0},
+         "load": {"cmd": ["python3", "{root}/tools/accel_load.py", "--backend", "cuda", "--index", "0"]}},
+        {"id": "npu0", "kind": "NPU", "model": "FuriosaAI RNGD",
+         "source": {"type": "prometheus", "url": "http://127.0.0.1:6254/metrics", "metric": "furiosa_npu_core_utilization", "labels": {"device": "npu0"},
+                    "confirm": "자리표시: NPU 사용률을 내보내는 익스포터 주소·지표 이름·라벨을 실제 서버에서 확인한다 (또는 type command 로 벤더 CLI 사용)"},
+         "load": {"cmd": ["python3", "{root}/tools/accel_load.py", "--backend", "command", "--warmup-s", "60", "--", "/opt/aipool/bin/npu-infer-loop.sh"],
+                  "confirm": "자리표시: NPU에서 계속 추론을 반복하는 작업 명령으로 바꾼다 (예: MLPerf BERT-Large 오프라인 반복)"}}
+      ]
+    },
+    {
+      "name": "pool-gpu-01", "label": "AI반도체 노드 2", "agent": "http://pool-gpu-01:9510", "bind": "0.0.0.0", "port": 9510,
+      "devices": [
+        {"id": "gpu0", "kind": "GPU", "model": "NVIDIA GeForce RTX 4090",
+         "source": {"type": "nvidia-smi", "index": 0},
+         "load": {"cmd": ["python3", "{root}/tools/accel_load.py", "--backend", "cuda", "--index", "0"]}},
+        {"id": "gpu1", "kind": "GPU", "model": "NVIDIA GeForce RTX 4090",
+         "source": {"type": "nvidia-smi", "index": 1},
+         "load": {"cmd": ["python3", "{root}/tools/accel_load.py", "--backend", "cuda", "--index", "1"]}}
+      ]
+    }
+  ]
+}
