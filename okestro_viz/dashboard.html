@@ -1,0 +1,231 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2025-2026 OKESTRO AGI Co., Ltd. (오케스트로 AGI 주식회사) -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI반도체 자원 상태 대시보드</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f5f2; --surface: #fcfcfb; --surface-2: #f0efec; --line: #e2e0da; --line-2: #d3d1ca;
+  --text: #0b0b0b; --text-2: #52514e; --muted: #7a7873; --accent: #2a78d6;
+  --s-idle: #8f8d86; --s-normal: #2a78d6; --s-over: #d03b3b; --s-unk: #b9b7b0; --warn: #fab219; --good: #0ca30c;
+  --npu: #7a5bd0; --track: #e9e7e2;
+  --sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, "D2Coding", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121211; --surface: #1a1a19; --surface-2: #232321; --line: #2f2f2c; --line-2: #3d3d39;
+    --text: #f0efec; --text-2: #c3c2b7; --muted: #8f8e86; --accent: #3987e5;
+    --s-idle: #8a8984; --s-normal: #3987e5; --s-over: #e05252; --s-unk: #55544f; --npu: #8f74e0; --track: #2a2a28;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 18px 16px 28px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 14px; }
+header h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+header .sp { flex: 1; }
+.conn { font-size: 12.5px; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+.conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--s-unk); display: inline-block; }
+.conn.on i { background: var(--good); }
+.clock { font: 12.5px var(--mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sim { margin: 0 0 12px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 13%, var(--surface)); font-size: 12.5px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.kpi { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); }
+.kpi .k { font-size: 12.5px; color: var(--text-2); font-weight: 650; }
+.kpi .v { font-size: 24px; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.kpi .d { font-size: 12px; color: var(--muted); }
+.kpi.idle .v { color: var(--s-idle); } .kpi.normal .v { color: var(--s-normal); } .kpi.over .v { color: var(--s-over); }
+.node { margin-top: 14px; }
+.nh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 8px; }
+.nh b { font-size: 15px; }
+.nh .lbl { font-size: 12px; color: var(--text-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 0 8px; }
+.nh small { color: var(--muted); font-size: 12px; }
+.nh small.stale { color: var(--s-over); font-weight: 650; }
+.devs { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+.dev { border: 1px solid var(--line); border-left: 5px solid var(--sc, var(--s-unk)); border-radius: 10px; background: var(--surface); padding: 10px 12px 12px; min-width: 0; transition: border-color .15s; }
+.dev.idle { --sc: var(--s-idle); } .dev.normal { --sc: var(--s-normal); } .dev.overload { --sc: var(--s-over); } .dev.unknown { --sc: var(--s-unk); }
+.dt { display: flex; align-items: center; gap: 8px; }
+.kd { font: 700 11px/1 var(--mono); color: var(--surface); background: var(--text-2); border-radius: 5px; padding: 4px 6px; }
+.kd.npu { background: var(--npu); }
+.dt .nm { font-weight: 700; font-size: 13.5px; }
+.dt .md { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.st { font-size: 12px; font-weight: 750; padding: 2px 9px; border-radius: 999px; color: #fff; background: var(--sc, var(--s-unk)); white-space: nowrap; }
+.dev.idle .st { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line-2); }
+.um { display: flex; align-items: baseline; gap: 8px; margin: 8px 0 4px; }
+.um .u { font-size: 30px; font-weight: 760; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--sc); }
+.dev.idle .um .u { color: var(--text-2); }
+.um small { color: var(--muted); font-size: 12px; }
+.bar { height: 8px; border-radius: 5px; background: var(--track); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 5px; background: var(--sc, var(--s-unk)); transition: width .12s linear; }
+svg.spark { display: block; width: 100%; height: 34px; margin: 8px 0 4px; }
+svg.spark polyline { fill: none; stroke: var(--sc, var(--s-unk)); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+svg.spark line { stroke: var(--line-2); stroke-dasharray: 3 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.row { display: grid; grid-template-columns: 62px 1fr; gap: 2px 8px; font-size: 12.5px; margin-top: 6px; align-items: center; }
+.row .k { color: var(--muted); }
+.row .v { color: var(--text-2); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.row .v.none { color: var(--muted); }
+.mbar { height: 5px; border-radius: 4px; background: var(--track); overflow: hidden; margin-top: 3px; }
+.mbar i { display: block; height: 100%; background: var(--text-2); opacity: .55; }
+footer { margin-top: 18px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+footer b { color: var(--text-2); font-weight: 650; }
+body.embed .wrap { padding: 10px 10px 12px; }
+body.embed header h1 { font-size: 16px; }
+body.embed footer { display: none; }
+body.embed .um .u { font-size: 24px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="root">
+  <header>
+    <h1 id="title">AI반도체 클러스터 자원 상태</h1>
+    <span class="sp"></span>
+    <span class="conn" id="conn"><i></i><span>연결 중…</span></span>
+    <span class="clock" id="clock">–</span>
+  </header>
+  <div id="sim" class="sim" hidden><b>리허설(가상 장치)</b>: 실제 AI반도체 없이 가상 장치의 상태를 표시하고 있습니다.</div>
+  <div class="kpis" id="kpis"></div>
+  <div id="nodes"></div>
+  <footer id="foot"></footer>
+</div>
+<script>
+const CONF = /*{{CONFIG}}*/null;
+(() => {
+  const C = CONF || { rules: { idle_below: 10, overload_at: 90, mem_overload_at: 90 }, labels: { idle: "유휴", normal: "사용 중", overload: "과부하", unknown: "수집 안 됨" } };
+  const qs = new URLSearchParams(location.search);
+  const CLIENT = (qs.get("client") || "browser-" + Math.random().toString(36).slice(2, 8)).slice(0, 64);
+  const EMBED = qs.get("embed") === "1";
+  if (EMBED) document.body.classList.add("embed");
+  if (C.title) document.getElementById("title").textContent = C.title;
+  document.getElementById("sim").hidden = !C.simulated;
+  const L = (s) => C.labels[s] || C.labels.unknown || s;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const hist = {};             // 장치별 최근 60초 사용률
+  const shownState = {};       // 화면에 그려 둔 장치별 상태
+  const cards = {};
+  let lastSeq = 0, firstAck = true, onScreen = true, lastT = 0, srvOffset = 0;
+
+  function card(d) {
+    const el = document.createElement("div");
+    el.className = "dev unknown";
+    el.innerHTML = `<div class="dt"><span class="kd${d.kind === "NPU" ? " npu" : ""}">${esc(d.kind || "?")}</span><span class="nm">${esc(d.device)}</span><span class="md" title="${esc(d.model || "")}">${esc(d.model || "")}</span><span class="st">–</span></div>
+      <div class="um"><span class="u">–</span><small>사용률</small><span style="flex:1"></span><small class="age"></small></div>
+      <div class="bar"><i style="width:0"></i></div>
+      <svg class="spark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true"><line x1="0" x2="120" y1="${34 - 34 * C.rules.overload_at / 100}" y2="${34 - 34 * C.rules.overload_at / 100}"/><polyline points=""/></svg>
+      <div class="row"><span class="k">작업 배치</span><span class="v jobs none">없음</span><span class="k">메모리</span><span class="v mem">–<div class="mbar"><i style="width:0"></i></div></span><span class="k">상태 지속</span><span class="v since">–</span></div>`;
+    return el;
+  }
+
+  function nodeBox(n) {
+    const box = document.createElement("section");
+    box.className = "node";
+    box.innerHTML = `<div class="nh"><b>${esc(n.name)}</b>${n.label ? `<span class="lbl">${esc(n.label)}</span>` : ""}<small class="ag">수신 대기</small></div><div class="devs"></div>`;
+    return box;
+  }
+
+  const nodeEls = {};
+  function render(m) {
+    const now = m.t || Date.now() / 1000;
+    srvOffset = now - Date.now() / 1000;
+    for (const n of m.nodes) {
+      if (!nodeEls[n.name]) { nodeEls[n.name] = nodeBox(n); $("nodes").append(nodeEls[n.name]); }
+      const ag = nodeEls[n.name].querySelector(".ag");
+      const age = n.t_recv ? now - n.t_recv : null;
+      const stale = age == null || age > 3 * ((n.sample_ms || 500) / 1000) + 1;
+      ag.className = "ag" + (stale ? " stale" : "");
+      ag.textContent = n.t_recv ? (stale ? `에이전트 응답 없음 (${age.toFixed(0)}초 전 마지막 수신)` : `수집 주기 ${(n.sample_ms / 1000).toFixed(1)}초 · 마지막 수신 ${Math.max(0, age).toFixed(1)}초 전`) : "에이전트 수신 대기";
+    }
+    const changed = [];
+    const cnt = { idle: 0, normal: 0, overload: 0, unknown: 0 }, kinds = {};
+    let usum = 0, un = 0;
+    for (const d of m.devices) {
+      if (!cards[d.id]) { cards[d.id] = card(d); (nodeEls[d.node] || nodeEls[Object.keys(nodeEls)[0]]).querySelector(".devs").append(cards[d.id]); }
+      const el = cards[d.id];
+      const stale = !d.t_recv || now - d.t_recv > 3;
+      const st = stale ? "unknown" : d.state;
+      el.className = "dev " + st;
+      el.querySelector(".st").textContent = L(st);
+      el.querySelector(".u").textContent = d.util == null ? "–" : `${Math.round(d.util)}%`;
+      el.querySelector(".bar i").style.width = `${Math.max(0, Math.min(100, d.util || 0))}%`;
+      el.querySelector(".age").textContent = d.t_sample ? `표본 ${new Date(d.t_sample * 1000).toLocaleTimeString("ko-KR", { hour12: false })}` : "";
+      const H = (hist[d.id] = hist[d.id] || []);
+      if (d.t_sample && (!H.length || H[H.length - 1][0] !== d.t_sample)) H.push([d.t_sample, d.util || 0]);
+      while (H.length && H[0][0] < now - 60) H.shift();
+      el.querySelector("polyline").setAttribute("points", H.map(([t, u]) => `${(120 * (t - (now - 60)) / 60).toFixed(1)},${(34 - 34 * u / 100).toFixed(1)}`).join(" "));
+      const jobs = d.jobs || [];
+      const jv = el.querySelector(".jobs");
+      jv.textContent = jobs.length ? jobs.join(", ") : "없음";
+      jv.className = "v jobs" + (jobs.length ? "" : " none");
+      const mv = el.querySelector(".mem");
+      if (d.mem_total_mib) {
+        const p = 100 * (d.mem_used_mib || 0) / d.mem_total_mib;
+        mv.firstChild.textContent = `${((d.mem_used_mib || 0) / 1024).toFixed(1)} / ${(d.mem_total_mib / 1024).toFixed(0)} GiB (${p.toFixed(0)}%)`;
+        mv.querySelector(".mbar i").style.width = `${p.toFixed(1)}%`;
+      }
+      el.querySelector(".since").textContent = d.since ? `${L(st)} ${Math.max(0, now - d.since).toFixed(0)}초째` : "–";
+      cnt[st] = (cnt[st] || 0) + 1;
+      kinds[d.kind] = (kinds[d.kind] || 0) + 1;
+      if (d.util != null && !stale) { usum += d.util; un += 1; }
+      if (shownState[d.id] !== st) { shownState[d.id] = st; changed.push({ d: d.id, s: st, u: d.util }); }
+    }
+    $("kpis").innerHTML = [
+      ["", "AI반도체", `${m.devices.length}개`, Object.entries(kinds).map(([k, v]) => `${k} ${v}개`).join(" · ")],
+      ["normal", L("normal"), `${cnt.normal}개`, `사용률 ${C.rules.idle_below}% 이상 ${C.rules.overload_at}% 미만`],
+      ["idle", L("idle"), `${cnt.idle}개`, `사용률 ${C.rules.idle_below}% 미만`],
+      ["over", L("overload"), `${cnt.overload}개`, `사용률 ${C.rules.overload_at}% 이상`],
+      ["", "평균 사용률", un ? `${(usum / un).toFixed(0)}%` : "–", `수집 중 ${un}개 장치`],
+    ].map(([c, k, v, d]) => `<div class="kpi ${c}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="d">${esc(d)}</div></div>`).join("");
+    lastSeq = m.seq;
+    lastT = now;
+    // 화면에 실제로 그린 뒤(다음 프레임) 수집기에 반영 확인을 보낸다
+    if (changed.length || firstAck) {
+      const first = firstAck; firstAck = false;
+      const seq = m.seq;
+      requestAnimationFrame(() => requestAnimationFrame(() => post("/api/ack", { client: CLIENT, seq, shown: first ? Object.entries(shownState).map(([d, s]) => ({ d, s })) : changed, first, t_client: Date.now() / 1000 })));
+    }
+  }
+
+  function post(path, body) {
+    return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true }).catch(() => {});
+  }
+
+  function connect() {
+    const es = new EventSource(`/api/stream?client=${encodeURIComponent(CLIENT)}`);
+    es.onopen = () => { $("conn").className = "conn on"; $("conn").lastChild.textContent = "실시간 연결됨 (수집 즉시 갱신)"; };
+    es.onmessage = (e) => { try { render(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+    es.onerror = () => { $("conn").className = "conn"; $("conn").lastChild.textContent = "다시 연결 중…"; };
+  }
+
+  // 화면에 보이는지(브라우저 창·탭이 보이고 대시보드가 화면 안에 있는지)를 접속 유지 신호에 담는다
+  if ("IntersectionObserver" in window) new IntersectionObserver((es) => { onScreen = es.some((e) => e.isIntersecting); hello(); }).observe($("root"));
+  document.addEventListener("visibilitychange", () => hello());
+  // 실제로 화면을 그리고 있는지(창이 가려지거나 최소화되면 브라우저가 그리기를 멈춘다)는 다음 화면 그리기가 오는지로 확인한다
+  function hello() {
+    let sent = false;
+    const t = performance.now();
+    const send = (rendering, frameMs) => {
+      if (sent) return; sent = true;
+      post("/api/hello", { client: CLIENT, embed: EMBED, visible: document.visibilityState === "visible", rendering, frame_ms: frameMs,
+        on_screen: rendering && onScreen && document.visibilityState === "visible",
+        shown: Object.keys(cards).length, fields: ["사용률", "상태(유휴·사용 중·과부하)", "작업 배치", "메모리"], last_seq: lastSeq });
+    };
+    requestAnimationFrame(() => send(true, Math.round(performance.now() - t)));
+    setTimeout(() => send(false, null), 1000);
+  }
+  setInterval(hello, 2000);
+  setInterval(() => { $("clock").textContent = new Date(Date.now() + srvOffset * 1000).toLocaleTimeString("ko-KR", { hour12: false }); }, 250);
+  $("foot").innerHTML = `<b>수집 경로</b> 노드 에이전트(장치 상태 수집) → 관리 서버 수집기(상태 판정) → 이 화면(서버가 즉시 밀어 보냄, Server-Sent Events)<br>
+    <b>상태 판정</b> ${esc(L("idle"))}: 사용률 ${C.rules.idle_below}% 미만 · ${esc(L("normal"))}: ${C.rules.idle_below}% 이상 ${C.rules.overload_at}% 미만 · ${esc(L("overload"))}: 사용률 ${C.rules.overload_at}% 이상 또는 메모리 사용률 ${C.rules.mem_overload_at}% 이상<br>
+    <b>화면 반영 확인</b> 상태가 바뀐 장치를 화면에 그린 직후 수집기에 알립니다(접속 이름 <span style="font-family:var(--mono)">${esc(CLIENT)}</span>) · okestro-viz v{{VERSION}}`;
+  connect();
+  hello();
+})();
+</script>
+</body>
+</html>

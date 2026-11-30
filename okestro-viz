@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Copyright (C) 2025-2026 OKESTRO AGI Co., Ltd. (오케스트로 AGI 주식회사)
+# 오케스트로 자원 상태 시각화: 수집기·대시보드 실행 스크립트 (관리 서버에서 실행)
+#
+#   ./okestro-viz start      백그라운드로 시작 (로그: logs/collector.log)
+#   ./okestro-viz stop       종료
+#   ./okestro-viz restart    다시 시작
+#   ./okestro-viz status     실행 여부
+#   ./okestro-viz log [N]    로그 끝 N줄 (기본 40)
+#   ./okestro-viz run        포그라운드 실행 (Ctrl+C로 종료)
+set -euo pipefail
+cd "$(dirname "$0")"
+[ -f conf/env.local ] && . conf/env.local
+PY=python3
+PIDF=run/collector.pid
+LOG=logs/collector.log
+alive() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
+start() {
+  if alive; then echo "[okestro-viz] 이미 실행 중 (PID $(cat "$PIDF"))"; return 0; fi
+  mkdir -p run logs; touch "$LOG"
+  local from=$(( $(wc -c < "$LOG") + 1 ))
+  PYTHONUNBUFFERED=1 nohup "$PY" -m okestro_viz.collector >> "$LOG" 2>&1 &
+  echo $! > "$PIDF"
+  for _ in $(seq 1 40); do alive && tail -c "+$from" "$LOG" | grep -q '\[시작\]' && break; sleep 0.25; done
+  if alive && tail -c "+$from" "$LOG" | grep -q '\[시작\]'; then
+    echo "[okestro-viz] 시작 (PID $(cat "$PIDF")) — $(tail -c "+$from" "$LOG" | grep '\[시작\]' | tail -1 | sed 's/^.*\[시작\] //')"
+  else echo "[okestro-viz] 시작 실패"; tail -n 20 "$LOG"; exit 1; fi
+}
+stop() {
+  if ! alive; then echo "[okestro-viz] 실행 중이 아님"; rm -f "$PIDF"; return 0; fi
+  kill "$(cat "$PIDF")"; for _ in $(seq 1 50); do alive || break; sleep 0.1; done
+  alive && kill -9 "$(cat "$PIDF")" 2>/dev/null || true
+  rm -f "$PIDF"; echo "[okestro-viz] 종료"
+}
+case "${1:-}" in
+  start) start ;; stop) stop ;; restart) stop; start ;;
+  status) if alive; then echo "[okestro-viz] 실행 중 (PID $(cat "$PIDF"))"; else echo "[okestro-viz] 실행 중이 아님"; exit 1; fi ;;
+  log) tail -n "${2:-40}" "$LOG" ;;
+  run) exec env PYTHONUNBUFFERED=1 "$PY" -m okestro_viz.collector ;;
+  *) sed -n '4,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

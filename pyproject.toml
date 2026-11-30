@@ -29,5 +29,8 @@ Homepage = "https://github.com/OKESTRO-AIResourcePooling/pool-telemetry-dashboar
 [tool.setuptools]
 packages = ["okestro_viz"]
 
+[tool.setuptools.package-data]
+okestro_viz = ["dashboard.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
