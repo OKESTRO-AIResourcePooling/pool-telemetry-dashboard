@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Copyright (C) 2025-2026 OKESTRO AGI Co., Ltd. (오케스트로 AGI 주식회사)
 from okestro_viz.telemetry import NOT_COLLECTED, Sample, TelemetryAggregator
 
 T = 5000.0
