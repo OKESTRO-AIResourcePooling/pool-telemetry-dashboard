@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pool-telemetry-dashboard"
+version = "2.0.0"
+description = "Resource-state telemetry aggregation, alerting and a real-time dashboard for pooled AI accelerators (GPU/NPU)"
+readme = "README.md"
+license = { text = "LGPL-3.0-or-later AND AGPL-3.0-or-later" }
+authors = [{ name = "OKESTRO AGI Co., Ltd." }]
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["ai-accelerator", "resource-pooling", "monitoring", "telemetry", "dashboard", "npu", "gpu"]
+classifiers = [
+    "License :: OSI Approved :: GNU Lesser General Public License v3 or later (LGPLv3+)",
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Monitoring",
+    "Topic :: System :: Distributed Computing",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/OKESTRO-AIResourcePooling/pool-telemetry-dashboard"
+
+[tool.setuptools]
+packages = ["okestro_viz"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
