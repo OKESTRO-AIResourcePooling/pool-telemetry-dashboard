@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 # Copyright (C) 2025-2026 OKESTRO AGI Co., Ltd. (오케스트로 AGI 주식회사)
-"""자원 상태 텔레메트리 집계.
+"""자원 상태 텔레메트리 집계 및 유휴·과부하 상태 판정·알림.
 
 Host·Node 에이전트와 RDMA 계층에서 올라오는 지표(가속기 사용률·메모리 사용률·RDMA 전송량·큐 깊이·온도 등)를
 노드·지표 키로 받아 시간 창(기본 60초) 안의 평균·최대·최소·표본 수·최근값으로 집계한다.
 수집 경로가 없는 지표는 임의값으로 채우지 않고 '수집 안 됨'(NOT_COLLECTED)으로 명시한다.
+집계 결과로 노드를 idle / normal / busy / overloaded 로 판정하고(classify_node), 임계값과 지속 시간 조건을 가진
+알림 규칙(AlertRule)을 평가해 조건이 지속된 경우에만 심각도가 붙은 알림 이벤트를 만든다.
 """
 from __future__ import annotations
 
+import operator
 import time
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
@@ -25,6 +28,34 @@ class Sample:
     labels: Dict[str, str] = field(default_factory=dict)
 
 
+OPS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le, "==": operator.eq, "!=": operator.ne}
+SEVERITIES = ("info", "warning", "critical")
+
+
+@dataclass
+class AlertRule:
+    name: str
+    metric: str
+    op: str               # > >= < <= == !=
+    threshold: float
+    for_sec: float = 0.0  # 조건이 이 시간 이상 이어져야 알린다
+    severity: str = "warning"
+    stat: str = "last"    # 비교할 집계값: last | avg | max | min
+
+    def __post_init__(self):
+        if self.op not in OPS:
+            raise ValueError(f"{self.name}: unknown operator {self.op!r} (use one of {', '.join(OPS)})")
+        if self.stat not in ("last", "avg", "max", "min"):
+            raise ValueError(f"{self.name}: unknown stat {self.stat!r}")
+        if self.severity not in SEVERITIES:
+            raise ValueError(f"{self.name}: unknown severity {self.severity!r}")
+        if self.for_sec < 0:
+            raise ValueError(f"{self.name}: for_sec must be >= 0")
+
+    def hit(self, value: float) -> bool:
+        return OPS[self.op](float(value), float(self.threshold))
+
+
 def _now(now: Optional[float]) -> float:
     return time.time() if now is None else float(now)
 
@@ -40,6 +71,9 @@ class TelemetryAggregator:
         self.expected = list(expected_metrics)
         self.nodes = set(nodes)               # 표본이 없어도 집계에 나타낼 노드 (모두 '수집 안 됨')
         self.samples: Dict[Tuple[str, str], List[Sample]] = {}
+        self._breach_since: Dict[Tuple[str, str], float] = {}
+        self._active: Dict[Tuple[str, str], Dict[str, object]] = {}
+        self.alerts: List[Dict[str, object]] = []          # 알림 이력 (발생·해소)
 
     def expect_node(self, node: str) -> None:
         self.nodes.add(node)
@@ -90,3 +124,67 @@ class TelemetryAggregator:
             got = sum(1 for v in row.values() if isinstance(v, dict))
             cov[n] = {"collected": got, "missing": len(row) - got}
         return cov
+
+    def evaluate(self, rules: Iterable[AlertRule], now: Optional[float] = None) -> List[Dict[str, object]]:
+        """규칙 평가. 조건이 for_sec 이상 이어지면 알림 이벤트를 돌려준다(조건이 이어지는 동안 매번 돌려준다).
+
+        처음 발생한 알림과 조건이 풀려 해소된 알림은 이력(alerts)에 한 번씩 남는다(state = firing / resolved).
+        지표가 수집되지 않으면 그 규칙은 평가하지 않는다(수집 안 됨을 정상이나 이상으로 간주하지 않는다).
+        """
+        now = _now(now)
+        agg = self.aggregate(now)
+        fired = []
+        for node, row in agg.items():
+            for r in rules:
+                v = row.get(r.metric)
+                if not isinstance(v, dict):
+                    continue
+                cur = float(v[r.stat])
+                key = (node, r.name)
+                if r.hit(cur):
+                    since = self._breach_since.setdefault(key, now)
+                    if now - since >= r.for_sec:
+                        ev = {"at": now, "node": node, "rule": r.name, "metric": r.metric, "stat": r.stat, "value": cur,
+                              "op": r.op, "threshold": r.threshold, "severity": r.severity, "since": since}
+                        fired.append(ev)
+                        if key not in self._active:
+                            self._active[key] = ev
+                            self.alerts.append(dict(ev, state="firing"))
+                else:
+                    self._breach_since.pop(key, None)
+                    if key in self._active:
+                        first = self._active.pop(key)
+                        self.alerts.append({"at": now, "node": node, "rule": r.name, "metric": r.metric, "value": cur,
+                                            "severity": r.severity, "since": first["since"], "state": "resolved"})
+        return fired
+
+    def active_alerts(self) -> List[Dict[str, object]]:
+        return list(self._active.values())
+
+
+def classify_node(row: Dict[str, object], idle_below: float = 10.0, busy_above: float = 70.0, overload_above: float = 90.0,
+                  queue_overload: float = 8.0) -> str:
+    """가속기 사용률 평균과 큐 깊이로 노드 상태를 판정한다.
+
+    overloaded: 사용률 ≥ overload_above 또는 큐 깊이 ≥ queue_overload
+    busy:       사용률 ≥ busy_above
+    idle:       사용률 < idle_below 이고 대기 작업 없음
+    normal:     그 밖
+    unknown:    사용률이 수집되지 않음
+    """
+    u = row.get("accel_util")
+    if not isinstance(u, dict):
+        return "unknown"
+    avg = float(u["avg"])
+    q = row.get("queue_depth")
+    qd = float(q["avg"]) if isinstance(q, dict) else 0.0
+    if avg >= overload_above or qd >= queue_overload:
+        return "overloaded"
+    if avg >= busy_above:
+        return "busy"
+    if avg < idle_below and qd == 0:
+        return "idle"
+    return "normal"
+
+
+NODE_STATES = ("idle", "normal", "busy", "overloaded", "unknown")
