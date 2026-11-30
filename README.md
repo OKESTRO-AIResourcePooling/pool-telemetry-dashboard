@@ -10,6 +10,8 @@ AI반도체(GPU·NPU) 자원 풀의 **자원 상태 텔레메트리 집계·상�
 
 「AI반도체 컴퓨팅 자원분해 및 자원풀링 기술 개발」 과제의 자원관리 플랫폼 가운데 **대규모 클러스터 실시간 자원 상태 시각화**를 맡는 구성 요소입니다.
 
+이 저장소는 과제 컨소시엄(주관 오케스트로 AGI와 참여기관)의 공동 연구개발 성과물입니다. 참여기관과 역할은 [조직 소개](https://github.com/OKESTRO-AIResourcePooling)에 정리되어 있습니다.
+
 - 성능지표 5 「실시간 자원 상태 시각화」: AI반도체 클러스터 환경에서 다수 연산 자원의 상태를 동시에 실시간으로 모니터링하고 시각화하는 데 걸리는 시간
 - 목표: 1단계 5초 이하, 2단계 1초 미만
 - 이 저장소의 시험 도구는 장치 상태가 바뀐 때부터 대시보드 화면에 그 상태가 그려질 때까지의 시간을 회차별로 재고 최대값으로 판정합니다(2026년 공인시험 재현 도구).
@@ -226,4 +228,4 @@ LGPL-3.0-or-later를 바탕으로 하고, 네트워크 서비스로 동작하는
 
 ---
 
-**English.** Monitoring components for pooled AI accelerators (GPU/NPU). (1) `okestro_viz.telemetry`: windowed aggregation of per-node metrics (avg/max/min/last/count) that marks missing metrics as *not collected* instead of filling them, node state classification (idle/normal/busy/overloaded), sustained-condition alert rules with firing/resolved history, and Prometheus text exposition. (2) A real-time resource-state dashboard: node agents sample accelerators every 0.5 s (nvidia-smi, vendor Prometheus exporters, JSON CLIs or simulated devices) and push to a collector, which classifies device states and streams them to the browser over Server-Sent Events; the page acknowledges each state change after it is painted. (3) `viz_test`: a test harness that toggles load on devices, measures the time from a state change on the node (clock-offset corrected) to the dashboard's paint acknowledgement, and judges the maximum against a 5-second criterion. A rehearsal mode runs the whole path on one machine with simulated devices. Libraries are LGPL-3.0-or-later; the network services (agent, collector, dashboard) are AGPL-3.0-or-later.
+**English.** Monitoring components for pooled AI accelerators (GPU/NPU). (1) `okestro_viz.telemetry`: windowed aggregation of per-node metrics (avg/max/min/last/count) that marks missing metrics as *not collected* instead of filling them, node state classification (idle/normal/busy/overloaded), sustained-condition alert rules with firing/resolved history, and Prometheus text exposition. (2) A real-time resource-state dashboard: node agents sample accelerators every 0.5 s (nvidia-smi, vendor Prometheus exporters, JSON CLIs or simulated devices) and push to a collector, which classifies device states and streams them to the browser over Server-Sent Events; the page acknowledges each state change after it is painted. (3) `viz_test`: a test harness that toggles load on devices, measures the time from a state change on the node (clock-offset corrected) to the dashboard's paint acknowledgement, and judges the maximum against a 5-second criterion. A rehearsal mode runs the whole path on one machine with simulated devices. Libraries are LGPL-3.0-or-later; the network services (agent, collector, dashboard) are AGPL-3.0-or-later. It is a joint research and development result of the project consortium led by OKESTRO AGI.
