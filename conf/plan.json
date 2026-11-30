@@ -1,0 +1,13 @@
+{
+  "_설명": "run 의 부하 투입·종료 계획 (7묶음, 상태 변화 36회). 단계마다 장치별 부하 수준(off·light·full)을 정하고, 장치 상태가 목표 상태(off→유휴, light→사용 중, full→과부하)로 대시보드에 표시될 때까지의 시간을 잰다. '*'는 시각화 대상 장치 전부(동시 변화).",
+  "target": {"off": "idle", "light": "normal", "full": "overload"},
+  "rounds": [
+    {"title": "단일 장치 부하 투입·종료", "steps": [{"pool-gpu-npu-01/gpu0": "full"}, {"pool-gpu-npu-01/gpu0": "off"}]},
+    {"title": "단일 장치 부하 투입·종료", "steps": [{"pool-gpu-npu-01/npu0": "full"}, {"pool-gpu-npu-01/npu0": "off"}]},
+    {"title": "단일 장치 부하 투입·종료", "steps": [{"pool-gpu-01/gpu0": "full"}, {"pool-gpu-01/gpu0": "off"}]},
+    {"title": "단일 장치 부하 투입·종료", "steps": [{"pool-gpu-01/gpu1": "full"}, {"pool-gpu-01/gpu1": "off"}]},
+    {"title": "장치 4개 동시 부하 투입·종료", "steps": [{"*": "full"}, {"*": "off"}]},
+    {"title": "장치 4개 동시 단계 부하 (사용 중 → 과부하 → 유휴)", "steps": [{"*": "light"}, {"*": "full"}, {"*": "off"}]},
+    {"title": "장치 4개 동시 부하 투입·종료 (반복)", "steps": [{"*": "full"}, {"*": "off"}]}
+  ]
+}

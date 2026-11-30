@@ -10,7 +10,7 @@
   agent       노드 에이전트: 장치 상태를 짧은 주기(기본 0.5초)로 수집해 수집기로 바로 보냄, /metrics, 시험용 부하 제어
   collector   수집기·대시보드: 상태 판정(유휴·사용 중·과부하) → 대시보드로 즉시 전송(SSE), 화면 반영 확인 기록, /metrics
 
-AI반도체 컴퓨팅 자원분해·풀링 플랫폼의 모니터링 구성요소다. 표준 라이브러리만 사용한다.
+시험 도구(viz_test)는 같은 저장소의 별도 패키지다. 표준 라이브러리만 사용한다.
 """
 from .telemetry import (NODE_STATES, NOT_COLLECTED, AlertRule, Sample, TelemetryAggregator, classify_node,
                         render_prometheus)
