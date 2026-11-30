@@ -7,10 +7,12 @@ Host·Node 에이전트와 RDMA 계층에서 올라오는 지표(가속기 사�
 수집 경로가 없는 지표는 임의값으로 채우지 않고 '수집 안 됨'(NOT_COLLECTED)으로 명시한다.
 집계 결과로 노드를 idle / normal / busy / overloaded 로 판정하고(classify_node), 임계값과 지속 시간 조건을 가진
 알림 규칙(AlertRule)을 평가해 조건이 지속된 경우에만 심각도가 붙은 알림 이벤트를 만든다.
+대시보드·Prometheus 연동을 위해 집계를 텍스트 노출 형식으로 렌더링하며 수집 여부 지표를 함께 내보낸다(render_prometheus).
 """
 from __future__ import annotations
 
 import operator
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
@@ -188,3 +190,51 @@ def classify_node(row: Dict[str, object], idle_below: float = 10.0, busy_above: 
 
 
 NODE_STATES = ("idle", "normal", "busy", "overloaded", "unknown")
+
+
+_NAME_BAD = re.compile(r"[^a-zA-Z0-9_:]")
+
+
+def metric_name(*parts: str) -> str:
+    """Prometheus 지표 이름 규칙([a-zA-Z_:][a-zA-Z0-9_:]*)에 맞게 바꾼다."""
+    n = _NAME_BAD.sub("_", "_".join(p for p in parts if p))
+    return n if n and not n[0].isdigit() else "_" + n
+
+
+def label_value(v: object) -> str:
+    """레이블 값 이스케이프 (역슬래시, 큰따옴표, 줄바꿈)."""
+    return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def render_prometheus(agg: Dict[str, Dict[str, object]], prefix: str = "okestro_telemetry",
+                      alerts: Optional[Iterable[Dict[str, object]]] = None, **classify_kw) -> str:
+    """집계를 Prometheus 텍스트 노출 형식(0.0.4)으로 렌더링한다.
+
+    지표마다 <prefix>_<지표>_{avg,max,min,last,samples} 와 수집 여부 <prefix>_<지표>_collected(1·0)를 낸다.
+    수집 안 된 지표는 값 없이 _collected 0 만 낸다(0 으로 채우지 않는다).
+    노드 상태는 <prefix>_node_state{node, state} 를 상태마다 1·0 으로 낸다. alerts 를 주면 <prefix>_alert_active 를 낸다.
+    """
+    by_metric: Dict[str, List[str]] = {}
+
+    def put(name: str, labels: Dict[str, object], value: object) -> None:
+        lb = ",".join(f'{k}="{label_value(v)}"' for k, v in labels.items())
+        by_metric.setdefault(name, []).append(f"{name}{{{lb}}} {value}")
+
+    for node, row in agg.items():
+        for m, v in row.items():
+            if isinstance(v, dict):
+                for stat in ("avg", "max", "min", "last"):
+                    put(metric_name(prefix, m, stat), {"node": node}, v[stat])
+                put(metric_name(prefix, m, "samples"), {"node": node}, v["n"])
+            put(metric_name(prefix, m, "collected"), {"node": node}, 1 if isinstance(v, dict) else 0)
+        st = classify_node(row, **classify_kw)
+        for s in NODE_STATES:
+            put(metric_name(prefix, "node_state"), {"node": node, "state": s}, 1 if s == st else 0)
+    for a in alerts or ():
+        put(metric_name(prefix, "alert_active"), {"node": a["node"], "rule": a["rule"], "severity": a["severity"]}, 1)
+    lines: List[str] = []
+    for name in sorted(by_metric):
+        kind = "gauge"
+        lines.append(f"# TYPE {name} {kind}")
+        lines.extend(by_metric[name])
+    return "\n".join(lines) + "\n"
