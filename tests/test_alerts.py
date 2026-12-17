@@ -56,7 +56,8 @@ def test_alert_on_window_stat_and_missing_metric():
     assert [(e["node"], e["rule"]) for e in fired] == [("n2", "avg_low")]
 
 
-@pytest.mark.parametrize("kw", [{"op": "=>"}, {"stat": "p99"}, {"severity": "fatal"}, {"for_sec": -1}])
+@pytest.mark.parametrize("kw", [{"op": "=>"}, {"stat": "p99"}, {"severity": "fatal"}, {"for_sec": -1},
+                                {"threshold": "90"}, {"threshold": None}, {"threshold": True}, {"threshold": float("nan")}])
 def test_rule_validation(kw):
     base = dict(name="r", metric="accel_util", op=">", threshold=1)
     base.update(kw)

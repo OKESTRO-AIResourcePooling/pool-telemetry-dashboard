@@ -11,6 +11,7 @@ Host·Node 에이전트와 RDMA 계층에서 올라오는 지표(가속기 사�
 """
 from __future__ import annotations
 
+import math
 import operator
 import re
 import time
@@ -53,6 +54,9 @@ class AlertRule:
             raise ValueError(f"{self.name}: unknown severity {self.severity!r}")
         if self.for_sec < 0:
             raise ValueError(f"{self.name}: for_sec must be >= 0")
+        t = self.threshold
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t):
+            raise ValueError(f"{self.name}: threshold must be a finite number, got {t!r}")
 
     def hit(self, value: float) -> bool:
         return OPS[self.op](float(value), float(self.threshold))
@@ -193,14 +197,28 @@ def classify_node(row: Dict[str, object], idle_below: float = 10.0, busy_above: 
 NODE_STATES = ("idle", "normal", "busy", "overloaded", "unknown")
 
 
-def rules_from_config(items: Iterable[Dict[str, object]]) -> List[AlertRule]:
-    """설정 파일의 규칙 목록 → AlertRule 목록. '_' 로 시작하는 키(설명)는 무시하고, 잘못된 규칙은 ValueError."""
+_RULE_REQUIRED = ("name", "metric", "op", "threshold")
+_RULE_OPTIONAL = ("for_sec", "severity", "stat")
+
+
+def rules_from_config(items: Iterable[Dict[str, object]], metrics: Optional[Iterable[str]] = None) -> List[AlertRule]:
+    """설정 파일의 규칙 목록 → AlertRule 목록. '_' 로 시작하는 키(설명)는 무시하고, 잘못된 규칙은 ValueError.
+
+    metrics 를 주면 그 목록에 없는 지표를 쓰는 규칙도 ValueError 로 거부한다(집계하지 않는 지표의 규칙은 평가되지 않으므로).
+    """
+    known = None if metrics is None else tuple(metrics)
     out = []
     for it in items:
         kw = {k: v for k, v in it.items() if not k.startswith("_")}
-        unknown = set(kw) - {"name", "metric", "op", "threshold", "for_sec", "severity", "stat"}
+        name = kw.get("name", "?")
+        unknown = set(kw) - set(_RULE_REQUIRED) - set(_RULE_OPTIONAL)
         if unknown:
-            raise ValueError(f"{kw.get('name', '?')}: unknown keys {sorted(unknown)}")
+            raise ValueError(f"{name}: unknown keys {sorted(unknown)}")
+        missing = [k for k in _RULE_REQUIRED if k not in kw]
+        if missing:
+            raise ValueError(f"{name}: missing keys {missing}")
+        if known is not None and kw["metric"] not in known:
+            raise ValueError(f"{name}: unknown metric {kw['metric']!r} (aggregated metrics: {', '.join(known)})")
         out.append(AlertRule(**kw))
     names = [r.name for r in out]
     if len(names) != len(set(names)):

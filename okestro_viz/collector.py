@@ -35,6 +35,8 @@ COLLECTOR = "okestro-viz"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+ALERT_METRICS = ("accel_util", "mem_used_pct")   # 장치별 시간 창으로 집계하고 알림 규칙에 쓸 수 있는 지표
+
 
 def log(*a):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True)
@@ -64,9 +66,9 @@ class Hub:
         self.started = time.time()
         acfg = alert_cfg if alert_cfg is not None else load_alert_config()
         self.eval_s = float(acfg.get("eval_s", 1.0))
-        self.alert_rules = telemetry.rules_from_config(acfg.get("rules", []))
+        self.alert_rules = telemetry.rules_from_config(acfg.get("rules", []), metrics=ALERT_METRICS)
         self.tlock = threading.Lock()                    # 집계·알림은 표시 경로(self.lock)와 따로 잠근다
-        self.telemetry = telemetry.TelemetryAggregator(window_sec=float(acfg.get("window_s", 60)), expected_metrics=("accel_util", "mem_used_pct"),
+        self.telemetry = telemetry.TelemetryAggregator(window_sec=float(acfg.get("window_s", 60)), expected_metrics=ALERT_METRICS,
                                                        nodes=list(self.devices))
 
     def _write(self, rec):

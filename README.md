@@ -116,7 +116,7 @@ print(render_prometheus(a, alerts=agg.active_alerts()))
 
 ## 3. 알림 규칙 (`conf/alerts.json`)
 
-수집기는 받은 표본을 대시보드로 보낸 뒤 장치별 시간 창 집계에 넣고, 알림 규칙을 실시간 표시 경로와 별도의 주기(`eval_s`)로 평가합니다. 집계는 수집기 시계로 합니다.
+수집기는 받은 표본을 대시보드로 보낸 뒤 장치별 시간 창 집계에 넣고, 알림 규칙을 실시간 표시 경로와 별도의 주기(`eval_s`)로 평가한다. 집계는 수집기 시계를 기준으로 한다.
 
 ```json
 {"window_s": 60, "eval_s": 1.0,
@@ -124,7 +124,15 @@ print(render_prometheus(a, alerts=agg.active_alerts()))
            {"name": "accel_memory_high", "metric": "mem_used_pct", "op": ">=", "threshold": 90, "stat": "last", "for_sec": 10, "severity": "critical"}]}
 ```
 
-결과는 `GET /api/alerts`, `/metrics`의 `okestro_viz_window_alert_active`, 이벤트 기록(`logs/collector-events.jsonl`의 `"ev": "alert"`)에 남습니다. 규칙에 모르는 키나 연산자가 있으면 수집기가 시작하지 않습니다.
+결과는 `GET /api/alerts`, `/metrics`의 `okestro_viz_window_alert_active`, 이벤트 기록(`logs/collector-events.jsonl`의 `"ev": "alert"`)에 기록된다.
+
+다음 경우에는 규칙 설정을 오류로 거부하며 수집기가 시작하지 않는다.
+
+- 정의되지 않은 키, 연산자, 집계값(`stat`), 심각도(`severity`)를 사용한 경우
+- 필수 키(`name`, `metric`, `op`, `threshold`)가 누락된 경우
+- `threshold`가 유한한 숫자가 아닌 경우
+- `metric`이 수집기가 집계하는 지표(`accel_util`, `mem_used_pct`)가 아닌 경우
+- 규칙 이름이 중복된 경우
 
 ## 4. 반영 시간 시험 도구 (`viz_test`)
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 # Copyright (C) 2025-2026 OKESTRO AGI Co., Ltd. (오케스트로 AGI 주식회사)
 import json
+import re
 import threading
 import time
 import urllib.request
@@ -127,3 +128,21 @@ def test_shipped_alert_config_and_validation():
         collector.telemetry.rules_from_config([{"name": "a", "metric": "m", "op": ">", "threshold": 1, "colour": "red"}])
     with pytest.raises(ValueError):
         collector.telemetry.rules_from_config([{"name": "a", "metric": "m", "op": ">", "threshold": 1}] * 2)
+
+
+@pytest.mark.parametrize("rule, msg", [
+    ({"name": "a", "metric": "accel_util", "op": ">"}, "missing keys ['threshold']"),
+    ({"name": "a", "metric": "rdma_tx_mbps", "op": ">", "threshold": 1}, "unknown metric 'rdma_tx_mbps'"),
+    ({"name": "a", "metric": "accel_util", "op": ">", "threshold": "90"}, "threshold must be a finite number"),
+])
+def test_alert_config_rejected_at_start(tmp_path, rule, msg):
+    """수집기가 집계하지 않는 지표나 잘못된 임계값을 쓰는 규칙은 수집기 시작 시 거부한다(평가 중 조용히 무시되지 않게)."""
+    with pytest.raises(ValueError, match=re.escape(msg)):
+        collector.Hub(log_path=str(tmp_path / "ev.jsonl"), alert_cfg={"rules": [rule]})
+
+
+def test_rules_from_config_metrics_optional():
+    rule = {"name": "a", "metric": "queue_depth", "op": ">", "threshold": 3}
+    assert collector.telemetry.rules_from_config([rule])[0].metric == "queue_depth"      # 지표 목록을 주지 않으면 검사하지 않는다
+    with pytest.raises(ValueError, match="unknown metric"):
+        collector.telemetry.rules_from_config([rule], metrics=collector.ALERT_METRICS)
